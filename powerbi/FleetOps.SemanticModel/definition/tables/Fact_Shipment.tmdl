@@ -1,0 +1,489 @@
+table Fact_Shipment
+
+	/// Number of road-fleet shipments in the current filter context.
+	measure 'Total Shipments' = COUNTROWS ( Fact_Shipment )
+		formatString: #,0
+		displayFolder: 01 Volume
+
+	/// Shipments flagged on time (delivered on or before the promised date).
+	measure 'On-Time Shipments' = CALCULATE ( [Total Shipments], Fact_Shipment[is_on_time] = TRUE () )
+		formatString: #,0
+		displayFolder: 01 Volume
+
+	/// Shipments not on time: delivered late, failed, lost or returned.
+	measure 'Late Shipments' = CALCULATE ( [Total Shipments], Fact_Shipment[is_on_time] = FALSE () )
+		formatString: #,0
+		displayFolder: 01 Volume
+
+	/// Distinct vehicles used.
+	measure 'Active Vehicles' = DISTINCTCOUNT ( Fact_Shipment[vehicle_id] )
+		formatString: #,0
+		displayFolder: 01 Volume
+
+	/// Distinct carriers used.
+	measure 'Active Carriers' = DISTINCTCOUNT ( Fact_Shipment[carrier_id] )
+		formatString: #,0
+		displayFolder: 01 Volume
+
+	/// Shipments in the current category as a share of all selected shipments.
+	measure 'Share of Shipments' = DIVIDE ( [Total Shipments], CALCULATE ( [Total Shipments], ALLSELECTED ( Fact_Shipment ) ) )
+		formatString: 0.0%
+		displayFolder: 01 Volume
+
+	/// On-time delivery rate (OTD).
+	measure 'On-Time Rate' = DIVIDE ( [On-Time Shipments], [Total Shipments] )
+		formatString: 0.0%
+		displayFolder: 02 Delivery
+
+	/// Service target used for the gap calculation (business assumption).
+	measure 'OTD Target' = 0.90
+		formatString: 0%
+		displayFolder: 02 Delivery
+
+	/// Gap to target in percentage points.
+	measure 'OTD Gap (pt)' = ( [On-Time Rate] - [OTD Target] ) * 100
+		formatString: +0.0;-0.0;0.0
+		displayFolder: 02 Delivery
+
+	/// Late shipments in the current category as a share of all selected late shipments.
+	measure 'Share of Late Shipments' = DIVIDE ( [Late Shipments], CALCULATE ( [Late Shipments], ALLSELECTED ( Fact_Shipment ) ) )
+		formatString: 0.0%
+		displayFolder: 02 Delivery
+
+	/// Share of late shipments handled by spot carriers.
+	measure 'Spot Share of Late Shipments' = DIVIDE ( CALCULATE ( [Late Shipments], Fact_Shipment[carrier_tier_group] = "Spot" ), [Late Shipments] )
+		formatString: 0.0%
+		displayFolder: 02 Delivery
+
+	/// Share of shipments handled by spot carriers.
+	measure 'Spot Share of Shipments' = DIVIDE ( CALCULATE ( [Total Shipments], Fact_Shipment[carrier_tier_group] = "Spot" ), [Total Shipments] )
+		formatString: 0.0%
+		displayFolder: 02 Delivery
+
+	/// Average days past the promised date, delivered-late shipments only.
+	measure 'Avg Days Late' = AVERAGE ( Fact_Shipment[days_late] )
+		formatString: 0.0
+		displayFolder: 02 Delivery
+
+	/// Average actual minus planned transit hours.
+	measure 'Avg Transit Variance (h)' = AVERAGE ( Fact_Shipment[transit_time_variance_hours] )
+		formatString: 0.0
+		displayFolder: 02 Delivery
+
+	/// Share of shipments meeting the SLA.
+	measure 'SLA Compliance Rate' = DIVIDE ( CALCULATE ( [Total Shipments], Fact_Shipment[is_sla_compliant] = TRUE () ), [Total Shipments] )
+		formatString: 0.0%
+		displayFolder: 02 Delivery
+
+	/// Actual freight cost (USD).
+	measure 'Actual Cost' = SUM ( Fact_Shipment[actual_freight_cost_usd] )
+		formatString: \$#,0
+		displayFolder: 03 Cost
+
+	/// Planned freight cost (USD).
+	measure 'Planned Cost' = SUM ( Fact_Shipment[planned_freight_cost_usd] )
+		formatString: \$#,0
+		displayFolder: 03 Cost
+
+	/// Actual minus planned cost. Positive = over budget.
+	measure 'Cost Variance' = [Actual Cost] - [Planned Cost]
+		formatString: \$#,0;-\$#,0
+		displayFolder: 03 Cost
+
+	/// Cost variance relative to plan.
+	measure 'Cost Variance %' = DIVIDE ( [Cost Variance], [Planned Cost] )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: 03 Cost
+
+	/// Category share of total cost variance in the selection.
+	measure 'Share of Cost Overrun' = DIVIDE ( [Cost Variance], CALCULATE ( [Cost Variance], ALLSELECTED ( Fact_Shipment ) ) )
+		formatString: 0.0%
+		displayFolder: 03 Cost
+
+	/// Average actual freight cost per shipment.
+	measure 'Cost per Shipment' = DIVIDE ( [Actual Cost], [Total Shipments] )
+		formatString: \$#,0
+		displayFolder: 03 Cost
+
+	/// Actual freight cost per actual km driven.
+	measure 'Cost per km' = DIVIDE ( [Actual Cost], SUM ( Fact_Shipment[actual_distance_km] ) )
+		formatString: \$#,0.00
+		displayFolder: 03 Cost
+
+	/// Average payload weight as a share of vehicle capacity.
+	measure 'Avg Weight Utilization' = DIVIDE ( AVERAGE ( Fact_Shipment[weight_utilization_pct] ), 100 )
+		formatString: 0.0%
+		displayFolder: 04 Fleet Efficiency
+
+	/// Share of trips classified as empty runs (0-5% load).
+	measure 'Empty Run Rate' = DIVIDE ( CALCULATE ( [Total Shipments], Fact_Shipment[load_factor_class] = "Empty Run" ), [Total Shipments] )
+		formatString: 0.0%
+		displayFolder: 04 Fleet Efficiency
+
+	/// Litres of fuel per 100 km for fuel-powered vehicles (electric vehicles record 0 L and are excluded).
+	measure 'Fuel per 100 km' =
+			CALCULATE (
+			    DIVIDE ( SUM ( Fact_Shipment[fuel_consumption_litres] ), SUM ( Fact_Shipment[actual_distance_km] ) ) * 100,
+			    Dim_Vehicle[fuel_type] <> "Electric"
+			)
+		formatString: 0.0
+		displayFolder: 04 Fleet Efficiency
+
+	/// Actual distance driven.
+	measure 'Total Distance (km)' = SUM ( Fact_Shipment[actual_distance_km] )
+		formatString: #,0
+		displayFolder: 04 Fleet Efficiency
+
+	measure 'Label Fleet Size' = FORMAT ( [Active Vehicles], "#,0" ) & " vehicles  |  " & FORMAT ( [Active Carriers], "#,0" ) & " carriers"
+		displayFolder: 05 Labels
+
+	measure 'Label OTD Target' = "Target " & FORMAT ( [OTD Target], "0%" ) & "  |  Gap " & FORMAT ( [OTD Gap (pt)], "+0.0;-0.0" ) & " pt"
+		displayFolder: 05 Labels
+
+	measure 'Label Planned Cost' = "Planned $" & FORMAT ( [Planned Cost] / 1000000, "0.00" ) & "M"
+		displayFolder: 05 Labels
+
+	measure 'Label Variance Amount' = FORMAT ( [Cost Variance] / 1000, "+$#,0;-$#,0" ) & "K vs plan"
+		displayFolder: 05 Labels
+
+	measure 'Label Variance Pct' = FORMAT ( [Cost Variance %], "+0.0%;-0.0%" ) & " vs plan"
+		displayFolder: 05 Labels
+
+	measure 'Label Cost per km' = FORMAT ( [Cost per km], "$0.00" ) & " per km"
+		displayFolder: 05 Labels
+
+	measure 'Label Late Share' = FORMAT ( DIVIDE ( [Late Shipments], [Total Shipments] ), "0.0%" ) & " of shipments"
+		displayFolder: 05 Labels
+
+	measure 'Label Spot Volume' = "Spot carriers: " & FORMAT ( [Spot Share of Shipments], "0.0%" ) & " of volume"
+		displayFolder: 05 Labels
+
+	measure 'Label Fuel' = FORMAT ( [Fuel per 100 km], "0.0" ) & " L fuel per 100 km"
+		displayFolder: 05 Labels
+
+	measure 'Label Empty Run' = "Empty run rate " & FORMAT ( [Empty Run Rate], "0.0%" )
+		displayFolder: 05 Labels
+
+	measure 'Label Static Days' = "Delivered-late shipments"
+		displayFolder: 05 Labels
+
+	measure 'Label Static Transit' = "Hours above planned transit"
+		displayFolder: 05 Labels
+
+	/// Red when on-time rate is below 80%.
+	measure 'Color OTD' = IF ( [On-Time Rate] < 0.80, "#C93A31", "#1F5FBF" )
+		displayFolder: 06 Formatting
+
+	/// Red when cost runs more than 15% over plan.
+	measure 'Color Cost Variance' = IF ( [Cost Variance %] > 0.15, "#C93A31", "#1F5FBF" )
+		displayFolder: 06 Formatting
+
+	/// Red when average weight utilization is below 55%.
+	measure 'Color Utilization' = IF ( [Avg Weight Utilization] < 0.55, "#C93A31", "#1F5FBF" )
+		displayFolder: 06 Formatting
+
+	column shipment_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: shipment_id
+
+		annotation SummarizationSetBy = User
+
+	column shipment_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: shipment_date
+
+		annotation SummarizationSetBy = User
+
+	column promised_delivery_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: promised_delivery_date
+
+		annotation SummarizationSetBy = User
+
+	column actual_delivery_date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		summarizeBy: none
+		sourceColumn: actual_delivery_date
+
+		annotation SummarizationSetBy = User
+
+	column origin_city
+		dataType: string
+		summarizeBy: none
+		sourceColumn: origin_city
+
+		annotation SummarizationSetBy = User
+
+	column destination_city
+		dataType: string
+		summarizeBy: none
+		sourceColumn: destination_city
+
+		annotation SummarizationSetBy = User
+
+	column shipment_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: shipment_type
+
+		annotation SummarizationSetBy = User
+
+	column service_level
+		dataType: string
+		summarizeBy: none
+		sourceColumn: service_level
+
+		annotation SummarizationSetBy = User
+
+	column carrier_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: carrier_id
+
+		annotation SummarizationSetBy = User
+
+	column carrier_tier
+		dataType: string
+		summarizeBy: none
+		sourceColumn: carrier_tier
+
+		annotation SummarizationSetBy = User
+
+	column carrier_tier_group
+		dataType: string
+		summarizeBy: none
+		sourceColumn: carrier_tier_group
+
+		annotation SummarizationSetBy = User
+
+	column transport_mode
+		dataType: string
+		summarizeBy: none
+		sourceColumn: transport_mode
+
+		annotation SummarizationSetBy = User
+
+	column vehicle_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: vehicle_id
+
+		annotation SummarizationSetBy = User
+
+	column pricing_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: pricing_type
+
+		annotation SummarizationSetBy = User
+
+	column load_factor_class
+		dataType: string
+		summarizeBy: none
+		sourceColumn: load_factor_class
+		sortByColumn: load_factor_sort
+
+		annotation SummarizationSetBy = User
+
+	column load_factor_sort
+		dataType: int64
+		isHidden
+		summarizeBy: none
+		sourceColumn: load_factor_sort
+
+		annotation SummarizationSetBy = User
+
+	column delivery_status
+		dataType: string
+		summarizeBy: none
+		sourceColumn: delivery_status
+
+		annotation SummarizationSetBy = User
+
+	column is_on_time
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_on_time
+
+		annotation SummarizationSetBy = User
+
+	column is_sla_compliant
+		dataType: boolean
+		summarizeBy: none
+		sourceColumn: is_sla_compliant
+
+		annotation SummarizationSetBy = User
+
+	column days_early_or_late
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: days_early_or_late
+
+		annotation SummarizationSetBy = User
+
+	column days_late
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: days_late
+
+		annotation SummarizationSetBy = User
+
+	column planned_transit_hours
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: planned_transit_hours
+
+		annotation SummarizationSetBy = User
+
+	column actual_transit_hours
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: actual_transit_hours
+
+		annotation SummarizationSetBy = User
+
+	column transit_time_variance_hours
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: transit_time_variance_hours
+
+		annotation SummarizationSetBy = User
+
+	column planned_distance_km
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: none
+		sourceColumn: planned_distance_km
+
+		annotation SummarizationSetBy = User
+
+	column actual_distance_km
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: none
+		sourceColumn: actual_distance_km
+
+		annotation SummarizationSetBy = User
+
+	column traffic_delay_hours
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: traffic_delay_hours
+
+		annotation SummarizationSetBy = User
+
+	column weather_delay_hours
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: weather_delay_hours
+
+		annotation SummarizationSetBy = User
+
+	column breakdown_delay_hours
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: breakdown_delay_hours
+
+		annotation SummarizationSetBy = User
+
+	column loading_dwell_time_hours
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: loading_dwell_time_hours
+
+		annotation SummarizationSetBy = User
+
+	column unloading_dwell_time_hours
+		dataType: double
+		formatString: 0.00
+		summarizeBy: none
+		sourceColumn: unloading_dwell_time_hours
+
+		annotation SummarizationSetBy = User
+
+	column payload_weight_kg
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: none
+		sourceColumn: payload_weight_kg
+
+		annotation SummarizationSetBy = User
+
+	column weight_utilization_pct
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: weight_utilization_pct
+
+		annotation SummarizationSetBy = User
+
+	column volume_utilization_pct
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: volume_utilization_pct
+
+		annotation SummarizationSetBy = User
+
+	column fuel_consumption_litres
+		dataType: double
+		formatString: #,0.0
+		summarizeBy: none
+		sourceColumn: fuel_consumption_litres
+
+		annotation SummarizationSetBy = User
+
+	column planned_freight_cost_usd
+		dataType: double
+		formatString: \$#,0.00
+		summarizeBy: none
+		sourceColumn: planned_freight_cost_usd
+
+		annotation SummarizationSetBy = User
+
+	column actual_freight_cost_usd
+		dataType: double
+		formatString: \$#,0.00
+		summarizeBy: none
+		sourceColumn: actual_freight_cost_usd
+
+		annotation SummarizationSetBy = User
+
+	column cost_variance_usd
+		dataType: double
+		formatString: \$#,0.00
+		summarizeBy: none
+		sourceColumn: cost_variance_usd
+
+		annotation SummarizationSetBy = User
+
+	partition Fact_Shipment = m
+		mode: import
+		source =
+				let
+				    Source = Stg_Shipments,
+				    FactColumns = Table.RemoveColumns(Source, {"carrier_type", "vehicle_type", "fuel_type", "vehicle_capacity_kg", "vehicle_age_years"}),
+				    // Validation: shipment_id must be unique (primary key of the fact)
+				    KeyCheck = if Table.RowCount(FactColumns) = List.Count(List.Distinct(FactColumns[shipment_id]))
+				               then FactColumns
+				               else error "Duplicate shipment_id found in Fact_Shipment"
+				in
+				    KeyCheck
+
+	annotation PBI_ResultType = Table
+

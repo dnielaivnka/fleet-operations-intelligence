@@ -1,0 +1,32 @@
+table Dim_Carrier
+
+	column carrier_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: carrier_id
+
+		annotation SummarizationSetBy = User
+
+	column carrier_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: carrier_type
+
+		annotation SummarizationSetBy = User
+
+	partition Dim_Carrier = m
+		mode: import
+		source =
+				let
+				    Source = Stg_Shipments,
+				    Carriers = Table.Distinct(Table.SelectColumns(Source, {"carrier_id", "carrier_type"})),
+				    // Validation: one row per carrier_id (carrier_type is constant per carrier)
+				    KeyCheck = if Table.RowCount(Carriers) = List.Count(List.Distinct(Carriers[carrier_id]))
+				               then Carriers
+				               else error "carrier_id is not unique in Dim_Carrier",
+				    Sorted = Table.Sort(KeyCheck, {{"carrier_id", Order.Ascending}})
+				in
+				    Sorted
+
+	annotation PBI_ResultType = Table
+

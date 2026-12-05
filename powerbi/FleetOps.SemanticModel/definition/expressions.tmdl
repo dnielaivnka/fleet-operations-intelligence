@@ -1,0 +1,96 @@
+expression DataFolder = "C:\fleet-operations-intelligence\data\raw\" meta [IsParameterQuery = true, Type = "Text", IsParameterQueryRequired = true]
+
+	annotation PBI_ResultType = Text
+
+expression Stg_Shipments =
+		let
+		    // 1. Load raw CSV (path comes from the DataFolder parameter)
+		    Source = Csv.Document(
+		        File.Contents(DataFolder & "mfg008_logistics.csv"),
+		        [Delimiter = ",", Encoding = 65001, QuoteStyle = QuoteStyle.Csv]
+		    ),
+		    PromotedHeaders = Table.PromoteHeaders(Source, [PromoteAllScalars = true]),
+
+		    // 2. Keep only the columns needed for delivery, cost and fleet analysis
+		    SelectedColumns = Table.SelectColumns(PromotedHeaders, {
+		        "shipment_id", "shipment_date", "promised_delivery_date", "actual_delivery_date",
+		        "origin_city", "destination_city", "shipment_type", "service_level",
+		        "carrier_id", "carrier_type", "carrier_tier", "transport_mode",
+		        "vehicle_id", "vehicle_type", "fuel_type", "vehicle_capacity_kg", "vehicle_age_years",
+		        "spot_vs_contract_flag", "load_factor_class", "delivery_status",
+		        "on_time_delivery_flag", "sla_compliance_flag", "days_early_or_late",
+		        "planned_transit_hours", "actual_transit_hours", "transit_time_variance_hours",
+		        "planned_distance_km", "actual_distance_km",
+		        "traffic_delay_hours", "weather_delay_hours", "breakdown_delay_hours",
+		        "loading_dwell_time_hours", "unloading_dwell_time_hours",
+		        "payload_weight_kg", "weight_utilization_pct", "volume_utilization_pct",
+		        "fuel_consumption_litres", "planned_freight_cost_usd", "freight_cost_usd"
+		    }),
+
+		    // 3. Blank text -> null (39 shipments have no actual delivery date: failed / lost)
+		    BlanksToNull = Table.ReplaceValue(SelectedColumns, "", null, Replacer.ReplaceValue, {"actual_delivery_date"}),
+
+		    // 4. Data types (en-US culture: ISO dates, dot decimal separator)
+		    ChangedType = Table.TransformColumnTypes(BlanksToNull, {
+		        {"shipment_date", type date}, {"promised_delivery_date", type date}, {"actual_delivery_date", type date},
+		        {"vehicle_capacity_kg", type number}, {"vehicle_age_years", type number},
+		        {"on_time_delivery_flag", type logical}, {"sla_compliance_flag", type logical},
+		        {"days_early_or_late", Int64.Type},
+		        {"planned_transit_hours", type number}, {"actual_transit_hours", type number}, {"transit_time_variance_hours", type number},
+		        {"planned_distance_km", type number}, {"actual_distance_km", type number},
+		        {"traffic_delay_hours", type number}, {"weather_delay_hours", type number}, {"breakdown_delay_hours", type number},
+		        {"loading_dwell_time_hours", type number}, {"unloading_dwell_time_hours", type number},
+		        {"payload_weight_kg", type number}, {"weight_utilization_pct", type number}, {"volume_utilization_pct", type number},
+		        {"fuel_consumption_litres", type number}, {"planned_freight_cost_usd", type number}, {"freight_cost_usd", type number}
+		    }, "en-US"),
+
+		    // 5. Scope: road fleet only (air, ocean and rail are not fleet-operated)
+		    RoadFleetOnly = Table.SelectRows(ChangedType, each List.Contains({"road_ftl", "road_ltl", "parcel", "courier"}, [transport_mode])),
+
+		    // 6. Recalculate signed cost variance (raw freight_cost_variance_usd is an absolute value)
+		    AddedCostVariance = Table.AddColumn(RoadFleetOnly, "cost_variance_usd", each [freight_cost_usd] - [planned_freight_cost_usd], type number),
+
+		    // 7. Days late for delivered-late shipments only (one record carries -1 -> floored at 0)
+		    AddedDaysLate = Table.AddColumn(AddedCostVariance, "days_late", each if [delivery_status] = "delivered_late" then List.Max({[days_early_or_late], 0}) else null, Int64.Type),
+
+		    // 8. Carrier tier group used for the spot vs contracted comparison
+		    AddedTierGroup = Table.AddColumn(AddedDaysLate, "carrier_tier_group", each if List.Contains({"tier3_spot", "spot_market"}, [carrier_tier]) then "Spot" else "Contracted / Approved", type text),
+
+		    // 9. Sort key for load factor classes (empty -> full)
+		    AddedLoadSort = Table.AddColumn(AddedTierGroup, "load_factor_sort", each
+		        if [load_factor_class] = "empty_run" then 1
+		        else if [load_factor_class] = "low_fill" then 2
+		        else if [load_factor_class] = "half_load" then 3
+		        else if [load_factor_class] = "good_load" then 4
+		        else 5, Int64.Type),
+
+		    // 10. Readable labels: "less_than_truckload" -> "Less Than Truckload", "New_York_US" -> "New York"
+		    CleanCities = Table.TransformColumns(AddedLoadSort, {
+		        {"origin_city", each Text.Replace(Text.Replace(_, "_US", ""), "_", " "), type text},
+		        {"destination_city", each Text.Replace(Text.Replace(_, "_US", ""), "_", " "), type text}
+		    }),
+		    LabelColumns = {"shipment_type", "service_level", "carrier_type", "carrier_tier", "transport_mode",
+		                    "vehicle_type", "fuel_type", "spot_vs_contract_flag", "load_factor_class", "delivery_status"},
+		    CleanLabels = Table.TransformColumns(CleanCities,
+		        List.Transform(LabelColumns, (c) => {c, each Text.Proper(Text.Replace(_, "_", " ")), type text})),
+		    FixedAcronyms = Table.ReplaceValue(
+		        Table.ReplaceValue(
+		            Table.ReplaceValue(CleanLabels, "3Pl Broker", "3PL Broker", Replacer.ReplaceValue, {"carrier_type"}),
+		            "Road Ftl", "Road FTL", Replacer.ReplaceValue, {"transport_mode"}),
+		        "Road Ltl", "Road LTL", Replacer.ReplaceValue, {"transport_mode"}),
+		    FixedTiers = Table.TransformColumns(FixedAcronyms, {
+		        {"carrier_tier", each Text.Replace(Text.Replace(Text.Replace(_, "Tier1", "Tier 1"), "Tier2", "Tier 2"), "Tier3", "Tier 3"), type text}
+		    }),
+		    RenamedColumns = Table.RenameColumns(FixedTiers, {
+		        {"spot_vs_contract_flag", "pricing_type"},
+		        {"freight_cost_usd", "actual_freight_cost_usd"},
+		        {"on_time_delivery_flag", "is_on_time"},
+		        {"sla_compliance_flag", "is_sla_compliant"}
+		    })
+		in
+		    RenamedColumns
+
+	annotation PBI_ResultType = Table
+
+	annotation PBI_NavigationStepName = Navigation
+

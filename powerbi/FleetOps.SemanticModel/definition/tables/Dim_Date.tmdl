@@ -1,0 +1,118 @@
+table Dim_Date
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		formatString: yyyy-mm-dd
+		isKey
+		summarizeBy: none
+		sourceColumn: Date
+
+		annotation SummarizationSetBy = User
+
+	column Year
+		dataType: int64
+		formatString: 0
+		summarizeBy: none
+		sourceColumn: Year
+
+		annotation SummarizationSetBy = User
+
+	column 'Quarter Number'
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Quarter Number
+
+		annotation SummarizationSetBy = User
+
+	column Quarter
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Quarter
+		sortByColumn: 'Quarter Number'
+
+		annotation SummarizationSetBy = User
+
+	column 'Year-Quarter'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Year-Quarter
+		sortByColumn: 'Year-Quarter Key'
+
+		annotation SummarizationSetBy = User
+
+	column 'Year-Quarter Key'
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Year-Quarter Key
+
+		annotation SummarizationSetBy = User
+
+	column 'Month Number'
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Month Number
+
+		annotation SummarizationSetBy = User
+
+	column Month
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Month
+		sortByColumn: 'Month Number'
+
+		annotation SummarizationSetBy = User
+
+	column 'Year-Month'
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Year-Month
+		sortByColumn: 'Year-Month Key'
+
+		annotation SummarizationSetBy = User
+
+	column 'Year-Month Key'
+		dataType: int64
+		formatString: 0
+		isHidden
+		summarizeBy: none
+		sourceColumn: Year-Month Key
+
+		annotation SummarizationSetBy = User
+
+	column Season
+		dataType: string
+		summarizeBy: none
+		sourceColumn: Season
+
+		annotation SummarizationSetBy = User
+
+	partition Dim_Date = m
+		mode: import
+		source =
+				let
+				    StartDate = Date.StartOfYear(List.Min(Stg_Shipments[shipment_date])),
+				    EndDate = Date.EndOfYear(List.Max(Stg_Shipments[shipment_date])),
+				    DateList = List.Dates(StartDate, Duration.Days(EndDate - StartDate) + 1, #duration(1, 0, 0, 0)),
+				    Dates = Table.FromList(DateList, Splitter.SplitByNothing(), type table [Date = date]),
+				    AddYear = Table.AddColumn(Dates, "Year", each Date.Year([Date]), Int64.Type),
+				    AddQuarterNo = Table.AddColumn(AddYear, "Quarter Number", each Date.QuarterOfYear([Date]), Int64.Type),
+				    AddQuarter = Table.AddColumn(AddQuarterNo, "Quarter", each "Q" & Text.From([Quarter Number]), type text),
+				    AddYearQuarter = Table.AddColumn(AddQuarter, "Year-Quarter", each Text.From([Year]) & "-Q" & Text.From([Quarter Number]), type text),
+				    AddYearQuarterKey = Table.AddColumn(AddYearQuarter, "Year-Quarter Key", each [Year] * 10 + [Quarter Number], Int64.Type),
+				    AddMonthNo = Table.AddColumn(AddYearQuarterKey, "Month Number", each Date.Month([Date]), Int64.Type),
+				    AddMonth = Table.AddColumn(AddMonthNo, "Month", each Date.ToText([Date], "MMM", "en-US"), type text),
+				    AddYearMonth = Table.AddColumn(AddMonth, "Year-Month", each Date.ToText([Date], "MMM yyyy", "en-US"), type text),
+				    AddYearMonthKey = Table.AddColumn(AddYearMonth, "Year-Month Key", each [Year] * 100 + [Month Number], Int64.Type),
+				    AddSeason = Table.AddColumn(AddYearMonthKey, "Season", each if [Month Number] >= 11 then "Peak (Nov-Dec)" else "Regular (Jan-Oct)", type text)
+				in
+				    AddSeason
+
+	annotation PBI_ResultType = Table
+

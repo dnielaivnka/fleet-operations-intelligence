@@ -1,0 +1,55 @@
+table Dim_Vehicle
+
+	column vehicle_id
+		dataType: string
+		summarizeBy: none
+		sourceColumn: vehicle_id
+
+		annotation SummarizationSetBy = User
+
+	column vehicle_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: vehicle_type
+
+		annotation SummarizationSetBy = User
+
+	column fuel_type
+		dataType: string
+		summarizeBy: none
+		sourceColumn: fuel_type
+
+		annotation SummarizationSetBy = User
+
+	column vehicle_capacity_kg
+		dataType: double
+		formatString: #,0
+		summarizeBy: none
+		sourceColumn: vehicle_capacity_kg
+
+		annotation SummarizationSetBy = User
+
+	column vehicle_age_years
+		dataType: double
+		formatString: 0.0
+		summarizeBy: none
+		sourceColumn: vehicle_age_years
+
+		annotation SummarizationSetBy = User
+
+	partition Dim_Vehicle = m
+		mode: import
+		source =
+				let
+				    Source = Stg_Shipments,
+				    Vehicles = Table.Distinct(Table.SelectColumns(Source, {"vehicle_id", "vehicle_type", "fuel_type", "vehicle_capacity_kg", "vehicle_age_years"})),
+				    // Validation: one row per vehicle_id (vehicle attributes are constant per vehicle)
+				    KeyCheck = if Table.RowCount(Vehicles) = List.Count(List.Distinct(Vehicles[vehicle_id]))
+				               then Vehicles
+				               else error "vehicle_id is not unique in Dim_Vehicle",
+				    Sorted = Table.Sort(KeyCheck, {{"vehicle_id", Order.Ascending}})
+				in
+				    Sorted
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,18 @@
+model Model
+	culture: en-US
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: en-US
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation PBI_QueryOrder = ["DataFolder","Stg_Shipments","Fact_Shipment","Dim_Date","Dim_Carrier","Dim_Vehicle"]
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+ref table Fact_Shipment
+ref table Dim_Date
+ref table Dim_Carrier
+ref table Dim_Vehicle
+

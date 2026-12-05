@@ -1,0 +1,12 @@
+relationship rel_fact_date
+	fromColumn: Fact_Shipment.shipment_date
+	toColumn: Dim_Date.Date
+
+relationship rel_fact_carrier
+	fromColumn: Fact_Shipment.carrier_id
+	toColumn: Dim_Carrier.carrier_id
+
+relationship rel_fact_vehicle
+	fromColumn: Fact_Shipment.vehicle_id
+	toColumn: Dim_Vehicle.vehicle_id
+

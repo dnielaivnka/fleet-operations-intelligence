@@ -1,0 +1,9 @@
+# Power BI local files
+**/.pbi/localSettings.json
+**/.pbi/cache.abf
+**/.pbi/unappliedChanges.json
+
+# OS / Office temp files
+~$*
+.DS_Store
+Thumbs.db
