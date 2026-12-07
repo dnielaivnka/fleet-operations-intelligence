@@ -95,7 +95,7 @@ fleet-operations-intelligence/
 │   ├── raw/mfg008_logistics.csv        # source data (unchanged)
 │   └── Fleet_Data_Inspection.xlsx      # profile, quality checks, reconciliation, dictionary
 ├── powerbi/
-│   ├── FleetOps.pbip                   # open this in Power BI Desktop
+│   ├── FleetOps.pbip                   # Power BI project
 │   ├── FleetOps.pbix                   # packaged report
 │   ├── FleetOps.SemanticModel/         # Power Query, relationships, DAX (TMDL)
 │   └── FleetOps.Report/                # report pages, visuals, theme (PBIR)
@@ -107,15 +107,6 @@ fleet-operations-intelligence/
 ├── images/                             # dashboard screenshots
 └── presentation/Fleet_Operations_Intelligence.pptx
 ```
-
-## How to run
-
-1. Install the latest **Power BI Desktop**.
-2. Clone the repository, or download it as a ZIP and extract it.
-3. Open `powerbi/FleetOps.pbip`.
-4. **Transform data → Edit parameters → `DataFolder`**: set it to the full path of `data/raw/` on your machine, ending with `\`.
-5. Click **Refresh**.
-6. Check the result: with no slicers, Total Shipments = 2,580 and On-Time Rate = 84.8% (see the `Reconciliation` sheet in the Excel file).
 
 ## Tools
 
